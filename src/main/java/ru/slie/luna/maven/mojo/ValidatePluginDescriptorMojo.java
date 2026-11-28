@@ -203,6 +203,7 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
     }
 
     private static final Pattern WEB_COMPONENT_NAME = Pattern.compile("^[A-Za-z][A-Za-z0-9_-]*$");
+    private static final Pattern ROUTE_PREFIX_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$");
 
     /**
      * Validates a web component reference: exactly one of {@code path} (an ES module built into the plugin)
@@ -282,6 +283,11 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
             throw new MojoExecutionException(i18n.t("luna.descriptor.key_required"));
         }
 
+        if (descriptor.getRoutePrefix() != null && !descriptor.getRoutePrefix().isBlank()
+                && !ROUTE_PREFIX_PATTERN.matcher(descriptor.getRoutePrefix().trim()).matches()) {
+            throw new MojoExecutionException(i18n.t("luna.descriptor.route_prefix_invalid", descriptor.getRoutePrefix()));
+        }
+
         if (descriptor.getName() == null || descriptor.getName().trim().isEmpty()) {
             throw new MojoExecutionException(i18n.t("luna.descriptor.name_required"));
         }
@@ -356,6 +362,18 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
                 validateComponent(reportModule, componentKeys, resourceKeys, ru.slie.luna.report.ReportModule.class);
                 validateWebComponent(reportModule.getWebComponent(), reportModule.getKey(), "webComponent");
                 validateWebComponent(reportModule.getPreviewComponent(), reportModule.getKey(), "previewComponent");
+            }
+        }
+
+        if (descriptor.getDashboardWidgets() != null) {
+            for (PluginDescriptor.DashboardWidgetComp widget: descriptor.getDashboardWidgets()) {
+                validateComponent(widget, componentKeys, resourceKeys, ru.slie.luna.dashboard.DashboardWidgetType.class);
+                if (widget.getViewComponent() == null) {
+                    throw new MojoExecutionException(i18n.t("luna.descriptor.component.property_required", widget.getKey() + ".viewComponent"));
+                }
+                validateWebComponent(widget.getViewComponent(), widget.getKey(), "viewComponent");
+                validateWebComponent(widget.getFormComponent(), widget.getKey(), "formComponent");
+                validateWebComponent(widget.getPreviewComponent(), widget.getKey(), "previewComponent");
             }
         }
 
