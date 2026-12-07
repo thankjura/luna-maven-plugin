@@ -8,12 +8,18 @@ import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 import ru.slie.luna.maven.I18nResolver;
 import ru.slie.luna.system.plugin.PluginDescriptor;
 import ru.slie.luna.system.plugin.PluginResourceType;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 import java.io.File;
+import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -22,6 +28,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.*;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static ru.slie.luna.maven.Constants.DESCRIPTOR_FILE;
 
@@ -95,6 +102,14 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
         }
     }
 
+    private static final Set<String> NAMED_VALUE_PARAM_ANNOTATIONS = Set.of(
+            "Lorg/springframework/web/bind/annotation/PathVariable;",
+            "Lorg/springframework/web/bind/annotation/RequestParam;",
+            "Lorg/springframework/web/bind/annotation/RequestHeader;",
+            "Lorg/springframework/web/bind/annotation/CookieValue;",
+            "Lorg/springframework/web/bind/annotation/MatrixVariable;"
+    );
+
     private void validateRest(PluginDescriptor.RestComp rest) throws MojoExecutionException {
         if (rest.getName() == null || rest.getName().trim().isEmpty()) {
             throw new MojoExecutionException(i18n.t("luna.descriptor.rest.name_is_undefined"));
@@ -110,6 +125,99 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
             if (!Files.isDirectory(packagePath)) {
                 throw new MojoExecutionException(i18n.t("luna.descriptor.rest.package_not_found", packName, packagePath));
             }
+            validateRestParameterNames(packagePath);
+        }
+    }
+
+    private void validateRestParameterNames(Path packagePath) throws MojoExecutionException {
+        List<String> missingMethods = new ArrayList<>();
+        try (Stream<Path> paths = Files.walk(packagePath)) {
+            List<Path> classFiles = paths
+                    .filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".class"))
+                    .sorted()
+                    .toList();
+
+            for (Path classFile : classFiles) {
+                validateClassParameterNames(classFile, missingMethods);
+            }
+        } catch (IOException e) {
+            throw new MojoExecutionException(i18n.t("luna.descriptor.error.failed_to_analyze_file", packagePath), e);
+        }
+
+        if (!missingMethods.isEmpty()) {
+            throw new MojoExecutionException(i18n.t("luna.descriptor.rest.missing_parameter_names", String.join(", ", missingMethods)));
+        }
+    }
+
+    private void validateClassParameterNames(Path classFile, List<String> missingMethods) throws MojoExecutionException {
+        try {
+            ClassReader reader = new ClassReader(Files.readAllBytes(classFile));
+            reader.accept(new ClassVisitor(Opcodes.ASM9) {
+                private String className;
+
+                @Override
+                public void visit(int version, int access, String name, String signature, String superName, String[] interfaces) {
+                    this.className = name.replace('/', '.');
+                }
+
+                @Override
+                public MethodVisitor visitMethod(int access, String methodName, String descriptor, String signature, String[] exceptions) {
+                    if ((access & (Opcodes.ACC_SYNTHETIC | Opcodes.ACC_BRIDGE)) != 0) {
+                        return null;
+                    }
+                    return new MethodVisitor(Opcodes.ASM9) {
+                        private int paramIndex = 0;
+                        private final Set<Integer> namedParamIndexes = new HashSet<>();
+                        private final Set<Integer> unnamedSpringParams = new HashSet<>();
+
+                        @Override
+                        public void visitParameter(String paramName, int paramAccess) {
+                            if (paramName != null && !paramName.isBlank()) {
+                                namedParamIndexes.add(paramIndex);
+                            }
+                            paramIndex++;
+                        }
+
+                        @Override
+                        public AnnotationVisitor visitParameterAnnotation(int parameter, String annDesc, boolean visible) {
+                            if (!NAMED_VALUE_PARAM_ANNOTATIONS.contains(annDesc)) {
+                                return null;
+                            }
+                            return new AnnotationVisitor(Opcodes.ASM9) {
+                                private boolean hasExplicitName = false;
+
+                                @Override
+                                public void visit(String attrName, Object value) {
+                                    if (("value".equals(attrName) || "name".equals(attrName))
+                                            && value instanceof String s && !s.isBlank()) {
+                                        hasExplicitName = true;
+                                    }
+                                }
+
+                                @Override
+                                public void visitEnd() {
+                                    if (!hasExplicitName) {
+                                        unnamedSpringParams.add(parameter);
+                                    }
+                                }
+                            };
+                        }
+
+                        @Override
+                        public void visitEnd() {
+                            for (int parameter : unnamedSpringParams) {
+                                if (!namedParamIndexes.contains(parameter)) {
+                                    missingMethods.add(className + "#" + methodName);
+                                    break;
+                                }
+                            }
+                        }
+                    };
+                }
+            }, ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES);
+        } catch (IOException e) {
+            throw new MojoExecutionException(i18n.t("luna.descriptor.error.failed_to_analyze_file", classFile), e);
         }
     }
 

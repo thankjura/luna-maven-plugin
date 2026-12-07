@@ -18,8 +18,8 @@ public class CompilePluginMojo extends CompilerMojo {
             Field field = AbstractCompilerMojo.class.getDeclaredField("parameters");
             field.setAccessible(true);
             field.set(this, true);
-        } catch (Exception ignored) {
-
+        } catch (Exception e) {
+            throw new MojoExecutionException("Failed to enable -parameters compiler flag", e);
         }
 
         super.execute();
