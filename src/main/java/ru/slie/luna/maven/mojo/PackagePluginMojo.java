@@ -1,6 +1,7 @@
 package ru.slie.luna.maven.mojo;
 
 import org.apache.maven.artifact.Artifact;
+import org.apache.maven.model.Dependency;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -13,15 +14,23 @@ import org.codehaus.plexus.archiver.jar.JarArchiver;
 import org.codehaus.plexus.archiver.manager.ArchiverManager;
 import org.codehaus.plexus.archiver.util.DefaultArchivedFileSet;
 import org.codehaus.plexus.archiver.util.DefaultFileSet;
+import ru.slie.luna.maven.HostDependencyPolicy;
 import ru.slie.luna.maven.I18nResolver;
 
 import javax.inject.Inject;
 import java.io.File;
+import java.util.List;
 
 @Mojo(name = "luna-package", defaultPhase = LifecyclePhase.PACKAGE, threadSafe = true, requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class PackagePluginMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
+
+    @Parameter(property = "luna.skipDependencyValidation", defaultValue = "false")
+    private boolean skipDependencyValidation;
+
+    @Parameter
+    private List<String> allowedBundledDependencies;
 
     @Inject
     private ArchiverManager archiverManager;
@@ -32,6 +41,15 @@ public class PackagePluginMojo extends AbstractMojo {
     public void execute() throws MojoExecutionException {
         getLog().info("current project: " + project.getArtifactId());
         getLog().info("current project: " + project.getId());
+
+        if (!skipDependencyValidation) {
+            List<Dependency> violations = HostDependencyPolicy.findDirectHostDependencies(project, allowedBundledDependencies);
+            if (!violations.isEmpty()) {
+                throw new MojoExecutionException(
+                        i18n.t("luna.dependencies.host_provided_error", HostDependencyPolicy.formatDirectViolations(violations))
+                );
+            }
+        }
 
         getLog().info(i18n.t("luna.package.start_package"));
 
@@ -59,6 +77,16 @@ public class PackagePluginMojo extends AbstractMojo {
                     continue;
                 }
 
+                if (!skipDependencyValidation
+                        && HostDependencyPolicy.shouldExcludeFromBundle(artifact, allowedBundledDependencies)) {
+                    String trail = HostDependencyPolicy.formatDependencyTrail(artifact);
+                    if (trail.isEmpty()) {
+                        getLog().warn(i18n.t("luna.package.exclude_host_dependency_no_trail", artifact.getId()));
+                    } else {
+                        getLog().warn(i18n.t("luna.package.exclude_host_dependency", artifact.getId(), trail));
+                    }
+                    continue;
+                }
 
                 File file = artifact.getFile();
                 if (file != null && file.isFile()) {
