@@ -13,6 +13,7 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import ru.slie.luna.ai.mcp.McpServerTarget;
 import ru.slie.luna.maven.I18nResolver;
 import ru.slie.luna.system.plugin.PluginDescriptor;
 import ru.slie.luna.system.plugin.PluginResourceType;
@@ -61,14 +62,28 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
         return projectClassLoader;
     }
 
+    void setProject(MavenProject project) {
+        this.project = project;
+    }
+
     private void validateInterface(String componentKey, String className, Class<?> targetInterface) throws MojoExecutionException {
+        validateInterfaceAny(componentKey, className, targetInterface);
+    }
+
+    private void validateInterfaceAny(String componentKey, String className, Class<?>... allowedInterfaces) throws MojoExecutionException {
         try {
             ClassLoader loader = getProjectClassLoader();
             Class<?> componentClass = loader.loadClass(className);
 
-            if (!targetInterface.isAssignableFrom(componentClass)) {
-                throw new MojoExecutionException(i18n.t("luna.descriptor.error.class_must_implemented", className, targetInterface.getCanonicalName()));
+            for (Class<?> targetInterface : allowedInterfaces) {
+                if (targetInterface.isAssignableFrom(componentClass)) {
+                    return;
+                }
             }
+            String expected = Arrays.stream(allowedInterfaces)
+                    .map(Class::getCanonicalName)
+                    .collect(java.util.stream.Collectors.joining(" | "));
+            throw new MojoExecutionException(i18n.t("luna.descriptor.error.class_must_implemented", className, expected));
         } catch (ClassNotFoundException e) {
             throw new MojoExecutionException(i18n.t("luna.descriptor.component.class_not_found", className, componentKey), e);
         }
@@ -285,11 +300,14 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
         }
     }
 
-    private void validateComponent(PluginDescriptor.Component component, Set<String> existsComponentKeys, Set<String> resourceKeys, Class<?> requiredImpl) throws MojoExecutionException {
-        if (component.getKey() == null) {
+    private void validateComponent(PluginDescriptor.Component component, Set<String> existsComponentKeys, Set<String> resourceKeys, Class<?>... allowedInterfaces) throws MojoExecutionException {
+        if (component.getKey() == null || component.getKey().trim().isEmpty()) {
             throw new MojoExecutionException(i18n.t("luna.descriptor.component.property_required", "key"));
         }
-        if (component.getClassName() == null) {
+        if (component.getName() == null || component.getName().trim().isEmpty()) {
+            throw new MojoExecutionException(i18n.t("luna.descriptor.component.property_required", "name"));
+        }
+        if (component.getClassName() == null || component.getClassName().trim().isEmpty()) {
             throw new MojoExecutionException(i18n.t("luna.descriptor.component.property_required", "className"));
         }
 
@@ -301,8 +319,8 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
         getLog().info(project.getBuild().getOutputDirectory());
         File classFile = new File(project.getBuild().getOutputDirectory(), classPath);
 
-        if (requiredImpl != null) {
-            validateInterface(component.getKey(), component.getClassName(), requiredImpl);
+        if (allowedInterfaces != null && allowedInterfaces.length > 0) {
+            validateInterfaceAny(component.getKey(), component.getClassName(), allowedInterfaces);
         } else if (!classFile.exists()) {
             throw new MojoExecutionException(i18n.t("luna.descriptor.component.class_not_found", component.getClassName(), component.getKey()));
         }
@@ -361,10 +379,61 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
         }
     }
 
-    private void validateComponents(Collection<? extends PluginDescriptor.Component> components, Set<String> existsComponentKeys, Set<String> resourceKeys, Class<?> requiredImpl) throws MojoExecutionException {
+    private void validateComponents(Collection<? extends PluginDescriptor.Component> components, Set<String> existsComponentKeys, Set<String> resourceKeys, Class<?>... allowedInterfaces) throws MojoExecutionException {
         if (components != null) {
             for (PluginDescriptor.Component component: components) {
-                validateComponent(component, existsComponentKeys, resourceKeys, requiredImpl);
+                validateComponent(component, existsComponentKeys, resourceKeys, allowedInterfaces);
+            }
+        }
+    }
+
+    private void validateProjectTemplates(List<String> projectTemplates) throws MojoExecutionException {
+        if (projectTemplates == null) {
+            return;
+        }
+        for (String templatePath : projectTemplates) {
+            if (templatePath == null || templatePath.isBlank()) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.resource.property_required", "projectTemplates[]"));
+            }
+            Path path = Path.of(project.getBuild().getOutputDirectory(), templatePath.trim().replaceFirst("^/", ""));
+            if (!Files.isRegularFile(path)) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.resource.not_exists", templatePath));
+            }
+        }
+    }
+
+    private void validateAiGuides(List<PluginDescriptor.AiGuideComp> aiGuides) throws MojoExecutionException {
+        if (aiGuides == null) {
+            return;
+        }
+        Set<String> guideKeys = new HashSet<>();
+        for (PluginDescriptor.AiGuideComp guide : aiGuides) {
+            if (guide == null || guide.getKey() == null || guide.getKey().isBlank()) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.ai_guide.property_required", "key"));
+            }
+            String key = guide.getKey().trim();
+            if (!guideKeys.add(key)) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.ai_guide.duplicate_error", key));
+            }
+            if (guide.getTitle() == null || guide.getTitle().isBlank()) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.ai_guide.property_required", key + ".title"));
+            }
+            if (guide.getWhenToUse() == null || guide.getWhenToUse().isBlank()) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.ai_guide.property_required", key + ".whenToUse"));
+            }
+            if (guide.getPath() == null || guide.getPath().isBlank()) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.ai_guide.property_required", key + ".path"));
+            }
+            if (guide.getTarget() != null && !guide.getTarget().isBlank()) {
+                try {
+                    McpServerTarget.fromValue(guide.getTarget());
+                } catch (IllegalArgumentException e) {
+                    throw new MojoExecutionException(i18n.t("luna.descriptor.ai_guide.invalid_target", guide.getTarget(), key), e);
+                }
+            }
+            Path path = Path.of(project.getBuild().getOutputDirectory(), guide.getPath().trim().replaceFirst("^/", ""));
+            if (!Files.isRegularFile(path)) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.resource.not_exists", guide.getPath()));
             }
         }
     }
@@ -418,8 +487,8 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
 
         Set<String> componentKeys = new HashSet<>();
         Set<String> resourceKeys = new HashSet<>();
-        validateComponents(descriptor.getComponents(), componentKeys, resourceKeys, null);
-        validateComponents(descriptor.getFilters(), componentKeys, resourceKeys, null);
+        validateComponents(descriptor.getComponents(), componentKeys, resourceKeys);
+        validateComponents(descriptor.getFilters(), componentKeys, resourceKeys);
         validateComponents(descriptor.getQueryFunctions(), componentKeys, resourceKeys, ru.slie.luna.issue.query.func.QueryFunction.class);
         validateComponents(descriptor.getClauseValueProviders(), componentKeys, resourceKeys, ru.slie.luna.issue.query.value.ClauseValueProvider.class);
         validateComponents(descriptor.getWebSections(), componentKeys, resourceKeys, ru.slie.luna.web.WebSection.class);
@@ -501,6 +570,40 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
         }
 
         validateComponents(descriptor.getProjectImportParticipants(), componentKeys, resourceKeys, ru.slie.luna.system.restore.project.ProjectImportParticipant.class);
+        validateComponents(descriptor.getProjectCopyParticipants(), componentKeys, resourceKeys, ru.slie.luna.project.template.ProjectCopyParticipant.class);
+        validateComponents(descriptor.getSampleDataParticipants(), componentKeys, resourceKeys, ru.slie.luna.project.template.SampleDataParticipant.class);
+        validateComponents(descriptor.getDashboardVariableProviders(), componentKeys, resourceKeys,
+                ru.slie.luna.dashboard.variable.DashboardVariableProvider.class,
+                ru.slie.luna.dashboard.variable.DashboardVariableType.class);
+        validateComponents(descriptor.getUserAttributeProviders(), componentKeys, resourceKeys, ru.slie.luna.user.attribute.UserAttributeProvider.class);
+        validateComponents(descriptor.getMcpToolProviders(), componentKeys, resourceKeys);
+
+        if (descriptor.getWorklogExtensions() != null) {
+            for (PluginDescriptor.WorklogExtensionComp ext : descriptor.getWorklogExtensions()) {
+                validateComponent(ext, componentKeys, resourceKeys, ru.slie.luna.issue.worklog.WorklogExtension.class);
+                validateWebComponent(ext.getFormComponent(), ext.getKey(), "formComponent");
+                validateWebComponent(ext.getItemComponent(), ext.getKey(), "itemComponent");
+            }
+        }
+
+        if (descriptor.getProjectImporters() != null) {
+            for (PluginDescriptor.ProjectImporterComp importer : descriptor.getProjectImporters()) {
+                validateComponent(importer, componentKeys, resourceKeys, ru.slie.luna.imports.ProjectImportProvider.class);
+                validateWebComponent(importer.getSourceComponent(), importer.getKey(), "sourceComponent");
+                validateWebComponent(importer.getReviewComponent(), importer.getKey(), "reviewComponent");
+            }
+        }
+
+        if (descriptor.getProjectTemplateProviders() != null) {
+            for (PluginDescriptor.ProjectTemplateProviderComp provider : descriptor.getProjectTemplateProviders()) {
+                validateComponent(provider, componentKeys, resourceKeys, ru.slie.luna.project.template.ProjectTemplateProvider.class);
+                validateWebComponent(provider.getFormComponent(), provider.getKey(), "formComponent");
+                validateWebComponent(provider.getPreviewComponent(), provider.getKey(), "previewComponent");
+            }
+        }
+
+        validateProjectTemplates(descriptor.getProjectTemplates());
+        validateAiGuides(descriptor.getAiGuides());
 
         validateRoutes(descriptor.getRoutes(), new HashSet<>());
         validateResources(descriptor.getResources(), resourceKeys);
