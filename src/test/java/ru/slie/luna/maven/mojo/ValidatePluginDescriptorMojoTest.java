@@ -142,8 +142,14 @@ class ValidatePluginDescriptorMojoTest {
                       en: Templates
                       ru: Шаблоны
                     className: testpkg.TemplateProv
-                    formComponent:
-                      path: frontend/Form.js
+                    wizardSteps:
+                      - key: extra
+                        title:
+                          en: Extra settings
+                          ru: Доп. настройки
+                        placement: after_members
+                        component:
+                          path: frontend/Form.js
                     previewComponent:
                       path: frontend/Preview.js
                 projectCopyParticipants:
@@ -322,6 +328,52 @@ class ValidatePluginDescriptorMojoTest {
                     className: testpkg.Importer
                     reviewComponent:
                       path: frontend/Missing.js
+                """);
+        assertThrows(MojoExecutionException.class, () -> mojo.execute());
+    }
+
+    @Test
+    void rejectsInvalidWizardStepPlacementAndDuplicateKeys() throws IOException {
+        writeDescriptor("""
+                key: ru.example.wiz1
+                name: Wizard Plugin
+                version: 1.0.0
+                vendor:
+                  name: Example
+                  url: https://example.com
+                projectTemplateProviders:
+                  - key: tplProv
+                    name: Templates
+                    className: testpkg.TemplateProv
+                    wizardSteps:
+                      - key: bad-place
+                        title: Bad placement
+                        placement: invalid_place
+                        component:
+                          path: frontend/Form.js
+                """);
+        assertThrows(MojoExecutionException.class, () -> mojo.execute());
+
+        writeDescriptor("""
+                key: ru.example.wiz2
+                name: Wizard Plugin
+                version: 1.0.0
+                vendor:
+                  name: Example
+                  url: https://example.com
+                projectTemplateProviders:
+                  - key: tplProv
+                    name: Templates
+                    className: testpkg.TemplateProv
+                    wizardSteps:
+                      - key: dup
+                        title: First
+                        component:
+                          path: frontend/Form.js
+                      - key: dup
+                        title: Second
+                        component:
+                          path: frontend/Preview.js
                 """);
         assertThrows(MojoExecutionException.class, () -> mojo.execute());
     }

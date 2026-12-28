@@ -367,6 +367,40 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
         }
     }
 
+    private void validateWizardSteps(List<PluginDescriptor.WizardStepComp> wizardSteps, String providerKey) throws MojoExecutionException {
+        if (wizardSteps == null) {
+            return;
+        }
+        Set<String> stepKeys = new HashSet<>();
+        for (PluginDescriptor.WizardStepComp step : wizardSteps) {
+            if (step == null || step.getKey() == null || step.getKey().isBlank()) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.wizard_step.property_required",
+                        providerKey + ".wizardSteps[].key"));
+            }
+            String stepKey = step.getKey().trim();
+            if (!stepKeys.add(stepKey)) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.wizard_step.duplicate_error",
+                        stepKey, providerKey));
+            }
+            if (step.getTitle() == null || step.getTitle().isEmpty()) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.wizard_step.property_required",
+                        providerKey + ".wizardSteps[" + stepKey + "].title"));
+            }
+            if (step.getComponent() == null) {
+                throw new MojoExecutionException(i18n.t("luna.descriptor.wizard_step.property_required",
+                        providerKey + ".wizardSteps[" + stepKey + "].component"));
+            }
+            validateWebComponent(step.getComponent(), providerKey, "wizardSteps[" + stepKey + "].component");
+            if (step.getPlacement() != null && !step.getPlacement().isBlank()) {
+                String placement = step.getPlacement().trim();
+                if (!"after_details".equalsIgnoreCase(placement) && !"after_members".equalsIgnoreCase(placement)) {
+                    throw new MojoExecutionException(i18n.t("luna.descriptor.wizard_step.invalid_placement",
+                            step.getPlacement(), stepKey));
+                }
+            }
+        }
+    }
+
     private void validateWebComponents(List<PluginDescriptor.WebComponent> webComponents, String owner, String property) throws MojoExecutionException {
         if (webComponents == null) {
             return;
@@ -597,7 +631,7 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
         if (descriptor.getProjectTemplateProviders() != null) {
             for (PluginDescriptor.ProjectTemplateProviderComp provider : descriptor.getProjectTemplateProviders()) {
                 validateComponent(provider, componentKeys, resourceKeys, ru.slie.luna.project.template.ProjectTemplateProvider.class);
-                validateWebComponent(provider.getFormComponent(), provider.getKey(), "formComponent");
+                validateWizardSteps(provider.getWizardSteps(), provider.getKey());
                 validateWebComponent(provider.getPreviewComponent(), provider.getKey(), "previewComponent");
             }
         }
