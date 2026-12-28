@@ -50,6 +50,29 @@ class HostDependencyPolicyTest {
     }
 
     @Test
+    void treatsFastexcelAndOpczipAsHostProvided() throws Exception {
+        MavenProject project = new MavenProject();
+        project.setDependencies(List.of(
+                dep("org.dhatim", "fastexcel", "0.20.4", "compile"),
+                dep("com.github.rzymek", "opczip", "1.2.0", "runtime")
+        ));
+
+        List<Dependency> violations = HostDependencyPolicy.findDirectHostDependencies(project, List.of());
+        assertEquals(2, violations.size());
+        assertTrue(HostDependencyPolicy.shouldExcludeFromBundle(artifact("org.dhatim", "fastexcel", "0.20.4", "compile"), List.of()));
+        assertTrue(HostDependencyPolicy.shouldExcludeFromBundle(artifact("com.github.rzymek", "opczip", "1.2.0", "runtime"), List.of()));
+
+        MavenProject providedProject = new MavenProject();
+        providedProject.setDependencies(List.of(
+                dep("org.dhatim", "fastexcel", "0.20.4", "provided"),
+                dep("com.github.rzymek", "opczip", "1.2.0", "provided")
+        ));
+        ValidateDependenciesMojo mojo = new ValidateDependenciesMojo();
+        setField(mojo, "project", providedProject);
+        assertDoesNotThrow(mojo::execute);
+    }
+
+    @Test
     void validateMojoThrowsOnCompileScopeSpringCore() throws Exception {
         MavenProject project = new MavenProject();
         project.setDependencies(List.of(
@@ -87,14 +110,12 @@ class HostDependencyPolicyTest {
         project.setDependencies(List.of(
                 dep("org.apache.commons", "commons-csv", "1.14.0", "compile"),
                 dep("commons-io", "commons-io", "2.22.0", "compile"),
-                dep("org.dhatim", "fastexcel", "0.20.4", "compile"),
                 dep("org.apache.groovy", "groovy", "5.1.4", "compile")
         ));
 
         assertTrue(HostDependencyPolicy.findDirectHostDependencies(project, List.of()).isEmpty());
         assertFalse(HostDependencyPolicy.shouldExcludeFromBundle(artifact("org.apache.commons", "commons-csv", "1.14.0", "compile"), List.of()));
         assertFalse(HostDependencyPolicy.shouldExcludeFromBundle(artifact("commons-io", "commons-io", "2.22.0", "compile"), List.of()));
-        assertFalse(HostDependencyPolicy.shouldExcludeFromBundle(artifact("org.dhatim", "fastexcel", "0.20.4", "compile"), List.of()));
         assertFalse(HostDependencyPolicy.shouldExcludeFromBundle(artifact("org.apache.groovy", "groovy", "5.1.4", "compile"), List.of()));
     }
 

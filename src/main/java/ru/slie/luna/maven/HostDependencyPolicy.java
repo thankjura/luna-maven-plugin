@@ -51,7 +51,9 @@ public final class HostDependencyPolicy {
             "org.antlr:antlr4-runtime",
             "com.twelvemonkeys.imageio:imageio-webp",
             "com.github.weisj:jsvg",
-            "io.swagger.core.v3:swagger-annotations-jakarta"
+            "io.swagger.core.v3:swagger-annotations-jakarta",
+            "org.dhatim:fastexcel",
+            "com.github.rzymek:opczip"
     );
 
     private HostDependencyPolicy() {
