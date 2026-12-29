@@ -610,6 +610,8 @@ public class ValidatePluginDescriptorMojo extends AbstractMojo {
                 ru.slie.luna.dashboard.variable.DashboardVariableProvider.class,
                 ru.slie.luna.dashboard.variable.DashboardVariableType.class);
         validateComponents(descriptor.getUserAttributeProviders(), componentKeys, resourceKeys, ru.slie.luna.user.attribute.UserAttributeProvider.class);
+        validateComponents(descriptor.getNotificationTypeProviders(), componentKeys, resourceKeys, ru.slie.luna.notification.NotificationTypeProvider.class);
+        validateComponents(descriptor.getNotificationChannelProviders(), componentKeys, resourceKeys, ru.slie.luna.notification.channel.NotificationChannelProvider.class);
         validateComponents(descriptor.getMcpToolProviders(), componentKeys, resourceKeys);
 
         if (descriptor.getWorklogExtensions() != null) {

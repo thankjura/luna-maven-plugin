@@ -9,6 +9,8 @@ import org.junit.jupiter.api.io.TempDir;
 import ru.slie.luna.dashboard.variable.DashboardVariableProvider;
 import ru.slie.luna.imports.ProjectImportProvider;
 import ru.slie.luna.issue.worklog.WorklogExtension;
+import ru.slie.luna.notification.NotificationTypeProvider;
+import ru.slie.luna.notification.channel.NotificationChannelProvider;
 import ru.slie.luna.project.template.ProjectCopyParticipant;
 import ru.slie.luna.project.template.ProjectTemplateProvider;
 import ru.slie.luna.project.template.SampleDataParticipant;
@@ -74,6 +76,8 @@ class ValidatePluginDescriptorMojoTest {
         writeStub(srcDir, "SamplePart", "public abstract class SamplePart implements " + SampleDataParticipant.class.getCanonicalName() + " {}");
         writeStub(srcDir, "DashVarProv", "public abstract class DashVarProv implements " + DashboardVariableProvider.class.getCanonicalName() + " {}");
         writeStub(srcDir, "UserAttrProv", "public abstract class UserAttrProv implements " + UserAttributeProvider.class.getCanonicalName() + " {}");
+        writeStub(srcDir, "NotifTypeProv", "public abstract class NotifTypeProv implements " + NotificationTypeProvider.class.getCanonicalName() + " {}");
+        writeStub(srcDir, "NotifChannelProv", "public abstract class NotifChannelProv implements " + NotificationChannelProvider.class.getCanonicalName() + " {}");
         List<String> args = List.of(
                 "-d", classesDir.toString(),
                 srcDir.resolve("PlainComp.java").toString(),
@@ -83,7 +87,9 @@ class ValidatePluginDescriptorMojoTest {
                 srcDir.resolve("CopyPart.java").toString(),
                 srcDir.resolve("SamplePart.java").toString(),
                 srcDir.resolve("DashVarProv.java").toString(),
-                srcDir.resolve("UserAttrProv.java").toString()
+                srcDir.resolve("UserAttrProv.java").toString(),
+                srcDir.resolve("NotifTypeProv.java").toString(),
+                srcDir.resolve("NotifChannelProv.java").toString()
         );
         int exit = compiler.run(null, null, null, args.toArray(String[]::new));
         assertTrue(exit == 0, "Failed to compile stub classes");
@@ -176,6 +182,18 @@ class ValidatePluginDescriptorMojoTest {
                       en: User attributes
                       ru: Атрибуты пользователя
                     className: testpkg.UserAttrProv
+                notificationTypeProviders:
+                  - key: notifTypes
+                    name:
+                      en: Notification types
+                      ru: Типы уведомлений
+                    className: testpkg.NotifTypeProv
+                notificationChannelProviders:
+                  - key: notifChannel
+                    name:
+                      en: Telegram channel
+                      ru: Канал Telegram
+                    className: testpkg.NotifChannelProv
                 mcpToolProviders:
                   - key: mcpTools
                     name:
@@ -374,6 +392,37 @@ class ValidatePluginDescriptorMojoTest {
                         title: Second
                         component:
                           path: frontend/Preview.js
+                """);
+        assertThrows(MojoExecutionException.class, () -> mojo.execute());
+    }
+
+    @Test
+    void rejectsNotificationProvidersWithWrongInterface() throws IOException {
+        writeDescriptor("""
+                key: ru.example.notif.bad
+                name: Bad Notification Channel Plugin
+                version: 1.0.0
+                vendor:
+                  name: Example
+                  url: https://example.com
+                notificationChannelProviders:
+                  - key: badChannel
+                    name: Bad channel
+                    className: testpkg.PlainComp
+                """);
+        assertThrows(MojoExecutionException.class, () -> mojo.execute());
+
+        writeDescriptor("""
+                key: ru.example.notif.type.bad
+                name: Bad Notification Type Plugin
+                version: 1.0.0
+                vendor:
+                  name: Example
+                  url: https://example.com
+                notificationTypeProviders:
+                  - key: badType
+                    name: Bad type
+                    className: testpkg.PlainComp
                 """);
         assertThrows(MojoExecutionException.class, () -> mojo.execute());
     }
